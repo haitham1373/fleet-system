@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +38,14 @@ _STATE_ERROR: str | None = None
 _pending_push = False
 _pending_uploads: set[str] = set()
 _last_retry = 0.0
+
+# المزامنة بتتحرك في الخلفية؛ النسخة تؤخذ لحظة الحفظ قبل أي شبكة، فلا يتغير
+# ولا يضيع أي ملف أو صف حتى لو اتكتب فوقه بعدين أو حصل reboot.
+_sync_lock = threading.Lock()
+_pending_db_data: bytes | None = None
+_pending_upload_data: dict[str, bytes] = {}
+_worker_running = False
+_PENDING_UPLOADS_FILE = _LOCAL_STATE_DIR / "pending_uploads.json"
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +262,7 @@ def prepare_state() -> None:
             if remote_data:
                 _LOCAL_DB.write_bytes(remote_data)
         _restore_uploads()
+        _load_pending_uploads()
     except Exception as error:
         _warn(error, ui=False)
 
@@ -261,56 +271,108 @@ def prepare_state() -> None:
         os.environ["FLEET_DB_PATH"] = str(_LOCAL_DB)
 
 
+def _persist_pending_unlocked() -> None:
+    """يحفظ أسماء المرفوعات المعلّقة على القرص (يُندى والقفل ممسوك)."""
+    try:
+        _LOCAL_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        _PENDING_UPLOADS_FILE.write_text(
+            json.dumps({"files": sorted(_pending_uploads)}), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+
+def _load_pending_uploads() -> None:
+    """يعيد جدولة المرفوعات اللي كانت معلّقة قبل إعادة تشغيل التطبيق."""
+    try:
+        payload = json.loads(_PENDING_UPLOADS_FILE.read_text(encoding="utf-8"))
+        paths = [str(value) for value in payload.get("files", [])]
+    except Exception:
+        return
+    for relative_path in paths:
+        local = (_BASE_DIR / relative_path).resolve()
+        if not local.is_relative_to(_BASE_DIR) or not local.is_file():
+            continue
+        snapshot = local.read_bytes()
+        with _sync_lock:
+            _pending_uploads.add(relative_path)
+            _pending_upload_data[relative_path] = snapshot
+            _persist_pending_unlocked()
+    if paths:
+        _schedule_sync()
+
+
+def _schedule_sync() -> None:
+    """يشغّل عامل خلفية واحد فقط لأي مزامنة معلّقة."""
+    global _worker_running
+    if not enabled():
+        return
+    with _sync_lock:
+        if _worker_running or not (_pending_push or _pending_uploads):
+            return
+        _worker_running = True
+    threading.Thread(target=_sync_worker, name="fleet-state-sync", daemon=True).start()
+
+
 def retry_pending() -> None:
-    """إعادة محاولة أي رففعت فشلت، بحد أدنى فاصل بين المحاولات."""
+    """يعيد جدولة ما فشل، بحد أدنى فاصل بين المحاولات."""
     global _last_retry
-    if not enabled() or not (_pending_push or _pending_uploads):
+    if not enabled():
         return
     now = time.monotonic()
     if now - _last_retry < 30:
         return
     _last_retry = now
-    if _pending_push:
-        push_db()
-    for relative_path in list(_pending_uploads):
-        push_upload(relative_path)
+    _schedule_sync()
 
 
-def push_db() -> None:
-    """يرفع قاعدة البيانات بعد أي تعديل، مع تجنّب الرفع المتكرر."""
-    global _last_db_hash, _pending_push
-    if not enabled() or not _LOCAL_DB.exists():
-        return
-
-    data = _LOCAL_DB.read_bytes()
+def _push_db_now(data: bytes) -> bool:
+    """يرفع نسخة ثابتة من قاعدة البيانات. لا يقرأ الملف الحي أبداً."""
+    global _last_db_hash, _pending_push, _pending_db_data
     digest = hashlib.sha256(data).hexdigest()
     if digest == _last_db_hash:
-        _pending_push = False
-        return
+        with _sync_lock:
+            if _pending_db_data is None or _pending_db_data == data:
+                _pending_push = False
+                _pending_db_data = None
+        return True
     try:
         _, sha = get_file(_DB_KEY)
         put_file(_DB_KEY, data, "Sync fleet database state", sha)
         _last_db_hash = digest
-        _pending_push = False
+        with _sync_lock:
+            # لو أُضيفت نسخة أحدث أثناء الرفع، نسيبها في الطابور.
+            if _pending_db_data is None or _pending_db_data == data:
+                _pending_push = False
+                _pending_db_data = None
+        return True
     except Exception as error:
+        with _sync_lock:
+            _pending_push = True
+            if _pending_db_data is None:
+                _pending_db_data = data
+        _warn(error, ui=False)
+        return False
+
+
+def push_db() -> None:
+    """يؤخذ نسخة من قاعدة البيانات لحظة الحفظ ويُجدول رفعها في الخلفية."""
+    global _pending_push, _pending_db_data
+    if not enabled() or not _LOCAL_DB.exists():
+        return
+    snapshot = _LOCAL_DB.read_bytes()
+    with _sync_lock:
         _pending_push = True
-        _warn(error)
+        _pending_db_data = snapshot
+    _schedule_sync()
 
 
-def push_upload(relative_path: str) -> None:
-    """يرفع ملفاً مرفوعاً ويضيفه لقائمة الملفات في فرع الحالة."""
-    global _pending_uploads
-    if not enabled():
-        return
-    local = (_BASE_DIR / relative_path).resolve()
-    if not local.is_relative_to(_BASE_DIR) or not local.is_file():
-        return
-
-    relative_path = local.relative_to(_BASE_DIR).as_posix()
+def _push_upload_now(relative_path: str, data: bytes) -> bool:
+    """يرفع نسخة ثابتة من المرفوع ويضيفه لقائمة الملفات في فرع الحالة."""
     key = f"{_UPLOADS_PREFIX}/{relative_path}"
     try:
         _, sha = get_file(key)
-        put_file(key, local.read_bytes(), "Sync uploaded file", sha)
+        put_file(key, data, "Sync uploaded file", sha)
 
         manifest, manifest_sha = get_file(_MANIFEST_KEY)
         files: list[str] = []
@@ -327,10 +389,67 @@ def push_upload(relative_path: str) -> None:
                 "Update upload manifest",
                 manifest_sha,
             )
-        _pending_uploads.discard(relative_path)
+        with _sync_lock:
+            # لا نحذف نسخة أحدث لو المرفوع اتغير أثناء الرفع.
+            if _pending_upload_data.get(relative_path) in (None, data):
+                _pending_uploads.discard(relative_path)
+                _pending_upload_data.pop(relative_path, None)
+            _persist_pending_unlocked()
+        return True
     except Exception as error:
+        with _sync_lock:
+            _pending_uploads.add(relative_path)
+            _pending_upload_data.setdefault(relative_path, data)
+            _persist_pending_unlocked()
+        _warn(error, ui=False)
+        return False
+
+
+def push_upload(relative_path: str) -> None:
+    """يؤخذ نسخة من الملف لحظة الرفع ويُجدول مزامنته في الخلفية."""
+    if not enabled():
+        return
+    local = (_BASE_DIR / relative_path).resolve()
+    if not local.is_relative_to(_BASE_DIR) or not local.is_file():
+        return
+
+    relative_path = local.relative_to(_BASE_DIR).as_posix()
+    snapshot = local.read_bytes()
+    with _sync_lock:
         _pending_uploads.add(relative_path)
-        _warn(error)
+        _pending_upload_data[relative_path] = snapshot
+        _persist_pending_unlocked()
+    _schedule_sync()
+
+
+def _sync_worker() -> None:
+    """يرفّغ الطابور بهدوء؛ أي فشل يسيب العنصر معلّق لإعادة المحاولة."""
+    global _worker_running, _last_retry
+    try:
+        while True:
+            with _sync_lock:
+                if _pending_push and _pending_db_data is not None:
+                    job = ("db", _pending_db_data, "")
+                elif _pending_uploads:
+                    path = next(iter(_pending_uploads))
+                    data = _pending_upload_data.get(path)
+                    if data is None:
+                        _pending_uploads.discard(path)
+                        continue
+                    job = ("upload", data, path)
+                else:
+                    break
+            ok = (
+                _push_db_now(job[1])
+                if job[0] == "db"
+                else _push_upload_now(job[2], job[1])
+            )
+            if not ok:
+                _last_retry = time.monotonic()
+                break
+    finally:
+        with _sync_lock:
+            _worker_running = False
 
 
 def _safe_text(value: object) -> str:

@@ -6,13 +6,34 @@ import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
+# قراءة الإعدادات
+# ---------------------------------------------------------------------------
+def setting(name: str, default: str) -> str:
+    """يقرأ إعداداً من متغيرات البيئة أو من أسرار Streamlit.
+
+    هذا يسمح بضبط الإعدادات على منصات الاستضافة التي لا تتيح تعديل متغيرات
+    البيئة مباشرة، مثل Streamlit Community Cloud، عبر ملف الأسرار.
+    """
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:  # pragma: no cover - يعتمد على وجود streamlit وقت التشغيل
+        import streamlit as st
+
+        secret = st.secrets.get(name)
+        if secret:
+            return str(secret)
+    except Exception:
+        pass
+    return default
+
+
+# ---------------------------------------------------------------------------
 # المسارات الأساسية
 # ---------------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-DB_PATH = Path(
-    os.environ.get("FLEET_DB_PATH", str(BASE_DIR / "fleet.db"))
-).resolve()
+DB_PATH = Path(setting("FLEET_DB_PATH", str(BASE_DIR / "fleet.db"))).resolve()
 
 LOGO_PATH = BASE_DIR / "logo.png"
 # نسخة دائرية شفافة من الشعار تُستخدم في الواجهة لإظهاره بإطار أنيق.
@@ -34,7 +55,7 @@ UPLOAD_DIRS: dict[str, Path] = {
 # إعدادات الملفات المرفوعة
 # ---------------------------------------------------------------------------
 ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
-MAX_UPLOAD_SIZE_MB = int(os.environ.get("FLEET_MAX_UPLOAD_MB", "10"))
+MAX_UPLOAD_SIZE_MB = int(setting("FLEET_MAX_UPLOAD_MB", "50"))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
 # ---------------------------------------------------------------------------
@@ -48,8 +69,8 @@ APP_VERSION = "2.0"
 # ---------------------------------------------------------------------------
 # إعدادات الأمان
 # ---------------------------------------------------------------------------
-SESSION_TIMEOUT_HOURS = int(os.environ.get("FLEET_SESSION_HOURS", "8"))
-PBKDF2_ITERATIONS = int(os.environ.get("FLEET_PBKDF2_ITERATIONS", "240000"))
+SESSION_TIMEOUT_HOURS = int(setting("FLEET_SESSION_HOURS", "8"))
+PBKDF2_ITERATIONS = int(setting("FLEET_PBKDF2_ITERATIONS", "240000"))
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_MINUTES = 5
 

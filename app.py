@@ -248,6 +248,11 @@ def build_navigation():
                 title="بيان الركاب",
                 icon=":material/groups:",
             ),
+            st.Page(
+                "app_pages/contracts.py",
+                title="عقود نقل المصلين",
+                icon=":material/description:",
+            ),
         ],
     }
 

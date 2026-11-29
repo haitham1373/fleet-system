@@ -144,9 +144,8 @@ def logout() -> None:
     if username:
         db.log_audit(username, "خروج", "النظام", "", "تسجيل خروج")
 
-    for key in list(st.session_state.keys()):
-        if key in _STATE_DEFAULTS:
-            st.session_state.pop(key, None)
+    # مسح كامل لحالة الجلسة يمنع بقاء بيانات أو نوافذ تعديل من مستخدم سابق.
+    st.session_state.clear()
     _init_state()
 
 
@@ -222,9 +221,9 @@ def change_password(
 
 
 def reset_password(username: str, new_password: str) -> tuple[bool, str]:
-    """يعيد تعيين كلمة مرور مستخدم (للمدير فقط)."""
-    if not is_admin():
-        return False, "هذه العملية متاحة لمدير النظام فقط."
+    """يعيد تعيين كلمة مرور مستخدم من داخل النظام."""
+    if not current_username():
+        return False, "لا توجد جلسة نشطة."
 
     error = validate_password(new_password)
     if error:

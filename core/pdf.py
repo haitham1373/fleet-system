@@ -56,6 +56,8 @@ DARK = colors.HexColor("#0f172a")
 TEXT = colors.HexColor("#1f2937")
 MUTED = colors.HexColor("#1f2937")
 BORDER = colors.HexColor("#e2e8f0")
+# حدود أوضح للطباعة بالأبيض والأسود (بدون الاعتماد على الأخضر الفاتح).
+TABLE_GRID = colors.HexColor("#334155")
 INFO_BG = colors.HexColor("#f8fafc")
 SUCCESS = colors.HexColor("#166534")
 SUCCESS_BG = colors.HexColor("#dcfce7")
@@ -715,7 +717,7 @@ def _header(
                 ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                 ("BOX", (0, 0), (-1, -1), 0.6, BORDER),
                 ("LINEAFTER", (1, 0), (1, -1), 3, ACCENT),
-                ("LINEBELOW", (0, 0), (-1, 0), 0.4, BORDER),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.6, TABLE_GRID),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 12),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 12),
@@ -761,8 +763,8 @@ def _frame_canvas(canvas, doc) -> None:
     width, height = doc.pagesize
     canvas.saveState()
     inset = 10 * mm
-    canvas.setStrokeColor(PRIMARY)
-    canvas.setLineWidth(0.8)
+    canvas.setStrokeColor(colors.black)
+    canvas.setLineWidth(1.2)
     canvas.rect(
         inset,
         inset,
@@ -785,8 +787,8 @@ def _footer_callback(
         canvas.saveState()
         width, _ = doc.pagesize
         line_y = MARGIN_Y + FOOTER_RESERVED
-        canvas.setStrokeColor(BORDER)
-        canvas.setLineWidth(0.6)
+        canvas.setStrokeColor(TABLE_GRID)
+        canvas.setLineWidth(0.8)
         canvas.line(MARGIN_X, line_y, width - MARGIN_X, line_y)
         canvas.setStrokeColor(ACCENT)
         canvas.setLineWidth(2)
@@ -829,8 +831,8 @@ def _info_table(
     table = Table(rows, colWidths=[CONTENT_WIDTH / 3] * 3)
     style = [
         ("BACKGROUND", (0, 0), (-1, -1), INFO_BG),
-        ("BOX", (0, 0), (-1, -1), 0.7, BORDER),
-        ("LINEAFTER", (0, 0), (-2, -1), 0.5, BORDER),
+        ("BOX", (0, 0), (-1, -1), 0.9, DARK),
+        ("LINEAFTER", (0, 0), (-2, -1), 0.6, TABLE_GRID),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 9),
         ("RIGHTPADDING", (0, 0), (-1, -1), 9),
@@ -838,7 +840,7 @@ def _info_table(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]
     if len(rows) > 1:
-        style.append(("LINEBELOW", (0, 0), (-1, -2), 0.5, BORDER))
+        style.append(("LINEBELOW", (0, 0), (-1, -2), 0.6, TABLE_GRID))
     table.setStyle(TableStyle(style))
     return table
 
@@ -858,8 +860,8 @@ def _data_table(
                 ("BACKGROUND", (0, 0), (-1, 0), header_background),
                 ("TEXTCOLOR", (0, 0), (-1, 0), BRAND_INK),
                 ("LINEBELOW", (0, 0), (-1, 0), 2.5, ACCENT),
-                ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
-                ("BOX", (0, 0), (-1, -1), 0.8, PRIMARY),
+                ("GRID", (0, 0), (-1, -1), 0.6, TABLE_GRID),
+                ("BOX", (0, 0), (-1, -1), 1.0, DARK),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, INFO_BG]),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
@@ -886,7 +888,7 @@ def _section_header(
             [
                 ("BACKGROUND", (0, 0), (-1, -1), PRIMARY_SOFT),
                 ("LINEAFTER", (0, 0), (-1, -1), 3, ACCENT),
-                ("LINEBELOW", (0, 0), (-1, -1), 0.5, BORDER),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.6, TABLE_GRID),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 10),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 12),
@@ -940,7 +942,7 @@ def _summary_cards(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-                    ("BOX", (0, 0), (-1, -1), 0.7, BORDER),
+                    ("BOX", (0, 0), (-1, -1), 0.9, DARK),
                     ("LINEABOVE", (0, 0), (-1, 0), 3, ACCENT),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -1404,7 +1406,7 @@ def build_comprehensive_report_pdf(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, -1), INFO_BG),
-                    ("BOX", (0, 0), (-1, -1), 0.8, BORDER),
+                    ("BOX", (0, 0), (-1, -1), 1.0, DARK),
                     ("LINEABOVE", (0, 0), (-1, 0), 3, ACCENT),
                     ("TOPPADDING", (0, 0), (-1, -1), 14),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 14),
@@ -1548,7 +1550,7 @@ def build_comprehensive_report_pdf(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, -1), ACCENT_SOFT),
-                    ("BOX", (0, 0), (-1, -1), 0.8, ACCENT),
+                    ("BOX", (0, 0), (-1, -1), 1.0, DARK),
                     ("LINEABOVE", (0, 0), (-1, 0), 3, ACCENT),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 9),
@@ -1582,9 +1584,9 @@ def build_comprehensive_report_pdf(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, -1), INFO_BG),
-                    ("BOX", (0, 0), (-1, -1), 0.7, BORDER),
-                    ("LINEAFTER", (0, 0), (0, -1), 0.5, BORDER),
-                    ("LINEBELOW", (0, 0), (-1, 0), 0.5, BORDER),
+                    ("BOX", (0, 0), (-1, -1), 0.9, DARK),
+                    ("LINEAFTER", (0, 0), (0, -1), 0.6, TABLE_GRID),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.6, TABLE_GRID),
                     ("LINEBELOW", (0, 2), (-1, 2), 0.9, MUTED),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
