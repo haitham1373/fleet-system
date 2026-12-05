@@ -28,8 +28,23 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
 from .config import BASE_DIR
-from .contracts import ContractData, contract_total, days_count
-from .pdf import ltr, register_fonts, rtl
+from .contracts import (
+    ContractData,
+    counts_from_buses,
+    days_count,
+    price_with_vat,
+    weekday_labels,
+)
+from .pdf import (
+    FOOTER_AR,
+    FOOTER_EMAIL,
+    FOOTER_EN,
+    REF_GOLD,
+    REF_GRID,
+    ltr,
+    register_fonts,
+    rtl,
+)
 
 TEMPLATE_PATH = BASE_DIR / "contract_template.xlsx"
 
@@ -91,14 +106,24 @@ def fill_template(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
     """يعيد نسخة من القالب بعد كتابة البيانات المتغيرة فيها."""
     workbook = openpyxl.load_workbook(template)
     ws = workbook.active
-    total = contract_total(data)
+    # سطر «رأس مال قدره» غير مطلوب في العقد: يُفرّغ ويُطوى في الصفحتين الأولى والثانية.
+    for address, row in (("A5", 5), ("A52", 52)):
+        _set(ws, address, "")
+        ws.row_dimensions[row].height = 0.1
     operating_days = days_count(data)
     start_text = _fmt_date(data.start_date)
+    # اليوم يتبع تاريخ العقد الميلادي المختار، لا التاريخ الافتراضي في القالب.
+    weekday_ar, weekday_en = weekday_labels(data.contract_date)
+    # السائقون والحجاج يُحسبان من عدد الحافلات: سائقان و200 حاج لكل حافلة.
+    drivers, pilgrims = counts_from_buses(data.buses_count)
+    # السعر شامل الضريبة = السعر اليومي + 15%.
+    incl_vat = price_with_vat(data.daily_price)
+    total = int(round(incl_vat * int(data.buses_count) * operating_days))
 
     # العنوان والتاريخ
     _set(ws, "B7", f"عقد نقل مصلين لموسم عمرة {data.season}")
-    _set(ws, "F8", data.weekday_ar or "الثلاثاء")
-    _set(ws, "G8", data.weekday_en or data.contract_date.strftime("%A"))
+    _set(ws, "F8", weekday_ar)
+    _set(ws, "G8", weekday_en)
     _set(ws, "I8", data.contract_date)
     _set(ws, "K8", data.hijri_date)
 
@@ -126,12 +151,12 @@ def fill_template(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
     _set(ws, "F26", f"عقد شهري{_fmt_date(data.start_date)[:4]}ـ")
     _set(ws, "F27", data.month_name)
     _set(ws, "H27", float(data.daily_price))
-    _set(ws, "I27", float(data.daily_price_incl_vat))
+    _set(ws, "I27", incl_vat)
     _set(ws, "C30", data.hotel_group)
     _set(ws, "G30", data.bus_type)
-    _set(ws, "J30", int(data.drivers_count))
+    _set(ws, "J30", int(drivers))
     _set(ws, "C31", data.station)
-    _set(ws, "G31", int(data.pilgrims_count))
+    _set(ws, "G31", int(pilgrims))
     _set(ws, "J31", data.working_hours)
 
     # المدة والإجمالي
@@ -142,7 +167,7 @@ def fill_template(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
     _set(ws, "D34", data.end_date)
     _set(ws, "F34", int(data.buses_count))
     _set(ws, "G34", data.route_type)
-    _set(ws, "H34", float(data.daily_price_incl_vat))
+    _set(ws, "H34", incl_vat)
     _set(ws, "I34", operating_days)
     _set(ws, "J34", total)
     _set(ws, "J35", total)
@@ -260,21 +285,18 @@ def _rgb(value: object, default: colors.Color, theme: list[colors.Color] | None 
 
 
 def _alignment(cell: object, text: str = "") -> int:
-    # سطر «رأس مال قدره» عنوان مُوسّط في القالب الأصلي: يبقى في نص الصفحة.
-    if "رأس مال" in text or "راس مال" in text:
+    horizontal = (cell.alignment.horizontal or "").lower()
+    # خلايا الجداول في القالب مضبوطة على التوسيط، فيبقى النص في منتصف الخانة.
+    if horizontal in ("center", "centercontinuous", "distributed"):
         return TA_CENTER
     # بقية النص العربي يبدأ من اليمين في كل سطر، بغض النظر عن محاذاة الخانة في Excel.
     if any("\u0600" <= char <= "\u06ff" for char in text):
         return TA_RIGHT
-    horizontal = (cell.alignment.horizontal or "").lower()
     # الأعمدة تُرسم بترتيب RTL، لذلك المحاذاة هي المحاذاة الفعلية على الصفحة.
     return {
         "left": TA_LEFT,
         "right": TA_RIGHT,
-        "center": TA_CENTER,
-        "centercontinuous": TA_CENTER,
         "justify": TA_LEFT,
-        "distributed": TA_CENTER,
     }.get(horizontal, TA_RIGHT)
 
 
@@ -525,6 +547,8 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
         for row in second_rows:
             heights[row] *= stretch
     placements = _image_placements(ws, widths, heights)
+    # شعار نهاية الصفحة (Buruj Al-Alam Land Transport) استُبدل بتذييل بيان الركاب.
+    placements = [item for item in placements if item[1]]
 
     chunks = ((1, FIRST_PAGE_LAST_ROW), (FIRST_PAGE_LAST_ROW + 1, PRINT_AREA_LAST_ROW))
     buffer = io.BytesIO()
@@ -539,6 +563,58 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
         author="شركة بروج العالم للنقل",
     )
 
+    # إطار خارجي حول صفحة العقد، يشمل تذييل بيان الركاب أسفلها.
+    frame_padding = 4.0
+    content_width = sum(display_widths)
+    table_x = LEFT_MARGIN + max(0.0, (document.width - content_width) / 2)
+    frame_bottom = 6.0
+    frame_top = PAGE_HEIGHT - TOP_MARGIN + frame_padding
+    frame_rects = {
+        1: (
+            table_x - frame_padding,
+            frame_bottom,
+            content_width + 2 * frame_padding,
+            frame_top - frame_bottom,
+        ),
+        2: (
+            table_x - frame_padding,
+            frame_bottom,
+            content_width + 2 * frame_padding,
+            frame_top - frame_bottom,
+        ),
+    }
+
+    footer_style_ar = ParagraphStyle(
+        "contract_footer_ar",
+        fontName=body_font,
+        fontSize=7.5,
+        leading=10.5,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#334155"),
+    )
+    footer_style_en = ParagraphStyle(
+        "contract_footer_en",
+        fontName=body_font,
+        fontSize=7.2,
+        leading=9.5,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#475569"),
+    )
+    footer_style_page = ParagraphStyle(
+        "contract_footer_page",
+        fontName=bold_font,
+        fontSize=7.5,
+        leading=10,
+        alignment=TA_RIGHT,
+        textColor=colors.HexColor("#111827"),
+    )
+    footer_entries = [
+        Paragraph(rtl(FOOTER_AR), footer_style_ar),
+        Paragraph(FOOTER_EN, footer_style_en),
+        Paragraph(FOOTER_EMAIL, footer_style_en),
+    ]
+    total_pages = len(chunks)
+
     page_images: dict[int, list[tuple]] = {1: [], 2: []}
     for page, repeat, x, y, width, height, raw in placements:
         page_images[1].append((x, y, width, height, raw))
@@ -546,6 +622,13 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
             page_images[2].append((x, y, width, height, raw))
 
     def draw_page(canvas_object: canvas.Canvas, doc: object) -> None:
+        rect = frame_rects.get(doc.page)
+        if rect:
+            canvas_object.saveState()
+            canvas_object.setStrokeColor(colors.black)
+            canvas_object.setLineWidth(1.2)
+            canvas_object.rect(*rect, stroke=1, fill=0)
+            canvas_object.restoreState()
         for x, y, width, height, raw in page_images.get(doc.page, []):
             try:
                 canvas_object.drawImage(
@@ -558,6 +641,35 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
                 )
             except Exception:
                 continue
+
+        # تذييل بيان الركاب: خط فاصل، بيانات الشركة، ورقم الصفحة.
+        line_y = 50.0
+        canvas_object.saveState()
+        canvas_object.setStrokeColor(REF_GRID)
+        canvas_object.setLineWidth(0.6)
+        canvas_object.line(table_x, line_y, table_x + content_width, line_y)
+        canvas_object.setStrokeColor(REF_GOLD)
+        canvas_object.setLineWidth(2)
+        canvas_object.line(
+            table_x + content_width - 70, line_y, table_x + content_width, line_y
+        )
+        footer_y = line_y - 4
+        for paragraph in footer_entries:
+            _, paragraph_height = paragraph.wrapOn(
+                canvas_object, content_width, 1000
+            )
+            footer_y -= paragraph_height
+            paragraph.drawOn(canvas_object, table_x, footer_y)
+        page_number = Paragraph(
+            rtl(f"صفحة {doc.page} من {total_pages}"), footer_style_page
+        )
+        page_width, page_height = page_number.wrapOn(canvas_object, 120, 1000)
+        page_number.drawOn(
+            canvas_object,
+            table_x + content_width - page_width,
+            footer_y - page_height + 2,
+        )
+        canvas_object.restoreState()
 
     story: list[object] = []
     for index, (start_row, end_row) in enumerate(chunks):
@@ -655,7 +767,7 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
             cells,
             colWidths=display_widths,
             rowHeights=[heights[row] for row in range(start_row, end_row + 1)],
-            hAlign="LEFT",
+            hAlign="CENTER",
         )
         table.setStyle(TableStyle(commands))
         # الصفحة الثانية تبدأ بشعارات في أعلى المربع؛ ننزل النص أسفلها كما في المرفق.

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
-from datetime import datetime
+from dataclasses import fields, replace
+from datetime import date, datetime
 
 import streamlit as st
 
@@ -36,11 +36,22 @@ def _hijri_from_date(value) -> str:
         return ""
 
 
+def _weekday_from_date(value: date) -> tuple[str, str]:
+    """اسم اليوم بالعربية والإنجليزية للتاريخ الميلادي المختار."""
+    try:
+        return contracts.weekday_labels(value)
+    except Exception:
+        return "", ""
+
+
 def _sync_hijri_date() -> None:
-    """يحدّث التاريخ الهجري تلقائياً من التاريخ الميلادي المختار."""
+    """يحدّث التاريخ الهجري واسم اليوم تلقائياً من التاريخ الميلادي المختار."""
     selected = st.session_state.get("contract_contract_date")
     if selected:
         st.session_state["contract_hijri_date"] = _hijri_from_date(selected)
+        weekday_ar, weekday_en = _weekday_from_date(selected)
+        st.session_state["contract_weekday_ar"] = weekday_ar
+        st.session_state["contract_weekday_en"] = weekday_en
 
 
 def _load_preset() -> None:
@@ -75,7 +86,18 @@ def _data_from_form() -> contracts.ContractData:
         values[field.name] = (
             clean_text(str(value), 300) if isinstance(value, str) else value
         )
-    return contracts.ContractData(**values)
+    data = contracts.ContractData(**values)
+    # القيم المشتقة تُحسب دائماً من الحافلات والسعر والتاريخ، لا تُؤخذ يدوياً.
+    drivers, pilgrims = contracts.counts_from_buses(data.buses_count)
+    weekday_ar, weekday_en = _weekday_from_date(data.contract_date)
+    return replace(
+        data,
+        drivers_count=drivers,
+        pilgrims_count=pilgrims,
+        daily_price_incl_vat=contracts.price_with_vat(data.daily_price),
+        weekday_ar=weekday_ar or data.weekday_ar,
+        weekday_en=weekday_en or data.weekday_en,
+    )
 
 
 # الحقول الثلاثة خارج النموذج حتى يعمل تحديث التاريخ الهجري فور تغيير الميلادي.
@@ -129,22 +151,29 @@ with st.form("pilgrim_contract_form"):
 
     st.markdown("---")
     st.markdown("##### تفاصيل التشغيل والأسعار")
+    st.session_state["contract_drivers_display"], st.session_state[
+        "contract_pilgrims_display"
+    ] = contracts.counts_from_buses(
+        int(st.session_state.get("contract_buses_count", _defaults_data.buses_count) or 0)
+    )
     first, second, third = st.columns(3)
     with first:
         st.text_input("اسم الفندق / المجموعة", key="contract_hotel_group")
         st.text_input("نوع الحافلات", key="contract_bus_type")
         st.number_input(
-            "عدد السائقين",
+            "عدد السائقين (تلقائي = الحافلات × 2)",
             min_value=0,
             step=1,
-            key="contract_drivers_count",
+            disabled=True,
+            key="contract_drivers_display",
         )
     with second:
         st.number_input(
-            "عدد الحجاج",
+            "عدد الحجاج (تلقائي = الحافلات × 200)",
             min_value=0,
             step=1,
-            key="contract_pilgrims_count",
+            disabled=True,
+            key="contract_pilgrims_display",
         )
         st.number_input(
             "عدد الحافلات",
@@ -166,6 +195,14 @@ with st.form("pilgrim_contract_form"):
     with third:
         st.info("عدد الأيام والإجمالي يُحسبان تلقائياً من التواريخ والسعر.")
 
+    st.session_state["contract_incl_vat_display"] = contracts.price_with_vat(
+        float(
+            st.session_state.get(
+                "contract_daily_price", _defaults_data.daily_price
+            )
+            or 0
+        )
+    )
     first, second = st.columns(2)
     with first:
         st.number_input(
@@ -176,11 +213,16 @@ with st.form("pilgrim_contract_form"):
         )
     with second:
         st.number_input(
-            "السعر اليومي شامل الضريبة",
+            "السعر اليومي شامل الضريبة (تلقائي +15%)",
             min_value=0.0,
-            step=25.0,
-            key="contract_daily_price_incl_vat",
+            step=0.01,
+            disabled=True,
+            key="contract_incl_vat_display",
         )
+    st.caption(
+        "السائقون والحجاج والسعر شامل الضريبة تُحسب تلقائياً من عدد الحافلات "
+        "والسعر اليومي ولا يمكن تعديلها يدوياً."
+    )
 
     st.markdown("---")
     st.markdown("##### السداد والبنك")

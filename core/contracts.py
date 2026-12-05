@@ -50,9 +50,6 @@ WHITE = colors.white
 # ---------------------------------------------------------------------------
 # النصوص الثابتة للعقد (لا تتغير بين العقود)
 # ---------------------------------------------------------------------------
-CAPITAL_AR = "رأس مال قدره ( 2,000,000 ) مليوني ريال سعودي"
-CAPITAL_EN = "Capital ( 2.000.000 ) million Saudi riyal"
-
 ACKNOWLEDGE = (
     "أقر الطرفان بأهليتهما الشرعية والقانونية للاتفاق والتعاقد واتفقا على ما يأتي:"
 )
@@ -258,8 +255,27 @@ def hijri_date_from_gregorian(value: date) -> str:
         return ""
 
 
-def _weekday_labels(day: date) -> tuple[str, str]:
+def weekday_labels(day: date) -> tuple[str, str]:
+    """اسم اليوم بالعربية والإنجليزية للتاريخ المختار."""
     return _WEEKDAYS_AR[day.weekday()], day.strftime("%A")
+
+
+def _weekday_labels(day: date) -> tuple[str, str]:
+    return weekday_labels(day)
+
+
+def counts_from_buses(buses_count: int) -> tuple[int, int]:
+    """(عدد السائقين، عدد الحجاج) = (حافلات × 2، حافلات × 200)."""
+    buses = max(0, int(buses_count or 0))
+    return buses * 2, buses * 200
+
+
+VAT_RATE = 0.15
+
+
+def price_with_vat(price: float) -> float:
+    """السعر شامل الضريبة = السعر قبل الضريبة مضافاً إليه 15%."""
+    return round(float(price or 0) * (1 + VAT_RATE), 2)
 
 
 def contract_total(data: ContractData) -> int:
@@ -641,7 +657,6 @@ def _build_styled_pdf(data: ContractData) -> bytes:
     )
 
     story.extend(_masthead(data, styles))
-    story.append(_ar(f"{CAPITAL_AR}    {CAPITAL_EN}", styles["capital"]))
     story.append(Spacer(1, 10))
     story.append(_meta_strip(data, styles, fmt))
     story.append(Spacer(1, 12))
@@ -859,7 +874,6 @@ def _build_styled_pdf(data: ContractData) -> bytes:
 
     # بقية البنود
     story.append(Spacer(1, 8))
-    story.append(_ar(f"{CAPITAL_AR}    {CAPITAL_EN}", styles["capital"]))
     story.append(HRFlowable(width="100%", thickness=0.8, color=LINE, spaceAfter=6))
 
     story.append(_section(CLAUSE_SIXTH_HEADING, styles))
