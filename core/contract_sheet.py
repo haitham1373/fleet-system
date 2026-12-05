@@ -465,6 +465,31 @@ def _image_placements(ws: object, widths: list[float], heights: dict[int, float]
     return placements
 
 
+# نسبة العرض إلى الارتفاع التي يظهر بها شعار الترويسة في المرفق المعتمد.
+_HEADER_ASPECTS: dict[tuple[int, int], float] = {
+    (695, 119): 6.47,  # الشعار العربي
+    (755, 984): 1.98,  # الشعار الذهبي
+    (703, 144): 5.40,  # الشعار الإنجليزي
+}
+
+
+def _match_header_logo_sizes(placements: list[tuple]) -> list[tuple]:
+    """يضبط ارتفاع شعارات الترويسة على نسب ظهورها في المرفق المعتمد بدل شدّها."""
+    adjusted: list[tuple] = []
+    for page, repeat, x, y, width, height, raw in placements:
+        try:
+            pixel_size = tuple(
+                int(value) for value in ImageReader(io.BytesIO(raw)).getSize()
+            )
+            target = _HEADER_ASPECTS.get(pixel_size)
+            if target and width:
+                height = width / target
+        except Exception:
+            pass
+        adjusted.append((page, repeat, x, y, width, height, raw))
+    return adjusted
+
+
 def _fit_layout(
     ws: object,
     widths: list[float],
@@ -548,7 +573,9 @@ def render(data: ContractData, template: Path = TEMPLATE_PATH) -> bytes:
             heights[row] *= stretch
     placements = _image_placements(ws, widths, heights)
     # شعار نهاية الصفحة (Buruj Al-Alam Land Transport) استُبدل بتذييل بيان الركاب.
-    placements = [item for item in placements if item[1]]
+    placements = _match_header_logo_sizes(
+        [item for item in placements if item[1]]
+    )
 
     chunks = ((1, FIRST_PAGE_LAST_ROW), (FIRST_PAGE_LAST_ROW + 1, PRINT_AREA_LAST_ROW))
     buffer = io.BytesIO()
