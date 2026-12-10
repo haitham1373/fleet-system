@@ -763,11 +763,31 @@ def download_file_button(
     key: str,
     mime: str | None = None,
 ) -> None:
-    """يعرض زر تحميل فقط عند وجود ملف فعلي على القرص."""
-    data = file_bytes(stored_path)
-    path = resolve_stored_file(stored_path)
+    """يعرض زر تحميل فقط عند وجود ملف فعلي على القرص.
 
-    if data is None or path is None:
+    بيانات الملف لا تُقرأ ولا تُرسل للمتصفح إلا بعد أن يطلبها المستخدم.
+    تحميل كل المرفقات مع كل تحديث للصفحة كان يجعل الصفحات التي فيها
+    فواتير كثيرة (مثل سجلات الصيانة) تستغرق وقتاً طويلاً جداً في كل حفظ.
+    """
+    path = resolve_stored_file(stored_path)
+    if path is None:
+        st.caption("لا يوجد ملف مرفق.")
+        return
+
+    reveal_key = f"{key}__revealed"
+    if not st.session_state.get(reveal_key):
+        if st.button(
+            label,
+            key=key,
+            help="اضغط لعرض زر تحميل الملف",
+            width="stretch",
+        ):
+            st.session_state[reveal_key] = True
+            st.rerun()
+        return
+
+    data = file_bytes(stored_path)
+    if data is None:
         st.caption("لا يوجد ملف مرفق.")
         return
 
@@ -776,7 +796,7 @@ def download_file_button(
         data=data,
         file_name=path.name,
         mime=mime or mime_for(path),
-        key=key,
+        key=f"{key}__download",
         width="stretch",
     )
 
