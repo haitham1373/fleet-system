@@ -431,10 +431,40 @@ else:
 
         # واجهة التعديل السريع
         if st.session_state.get(f"editing_log_id") == log_id:
+            q_kind = st.radio(
+                "نوع السجل",
+                ["سجل مركبة", "مصروفات عامة"],
+                index=0 if bus_id != "مصروفات عامة" else 1,
+                horizontal=True,
+                key=f"q_kind_{log_id}",
+            )
             with st.form(f"quick_edit_form_{log_id}"):
                 st.markdown(f"##### تعديل السجل رقم #{log_id}")
                 f1, f2, f3 = st.columns(3)
                 with f1:
+                    if q_kind == "سجل مركبة":
+                        edit_labels = bus_labels()
+                        edit_ids = list(edit_labels)
+                        edit_values = list(edit_labels.values())
+                        if edit_values:
+                            q_bus_label = st.selectbox(
+                                "رقم المركبة / النوع",
+                                edit_values,
+                                index=edit_ids.index(bus_id) if bus_id in edit_ids else 0,
+                                key=f"q_bus_{log_id}",
+                            )
+                            q_bus_id = bus_id_from_label(q_bus_label)
+                        else:
+                            st.warning("لا توجد مركبات مسجلة.")
+                            q_bus_id = bus_id
+                    else:
+                        st.text_input(
+                            "البند",
+                            value="مصروفات عامة",
+                            disabled=True,
+                            key=f"q_bus_general_{log_id}",
+                        )
+                        q_bus_id = "مصروفات عامة"
                     q_date = st.date_input("التاريخ", value=parse_date(done_date) or today, key=f"q_date_{log_id}")
                     q_job = st.selectbox("نوع العمل", job_types, index=job_types.index(job) if job in job_types else 0, key=f"q_job_{log_id}")
                 with f2:
@@ -465,16 +495,18 @@ else:
                         try:
                             new_file_path = inv_file
                             if q_file is not None:
-                                new_file_path = save_upload("invoices", f"log_{bus_id}", q_file)
+                                new_file_path = save_upload("invoices", f"log_{q_bus_id}", q_file)
                             db.execute(
                                 """
                                 UPDATE Logs
-                                   SET DoneDate=?, JobType=?, Cost=?, CostExclVAT=?,
-                                       CostInclVAT=?, VATApplied=?, Workshop=?,
-                                       InvoiceStatus=?, InvoiceFile=?, Notes=?
+                                   SET BusID=?, DoneDate=?, JobType=?, Cost=?,
+                                       CostExclVAT=?, CostInclVAT=?, VATApplied=?,
+                                       Workshop=?, InvoiceStatus=?, InvoiceFile=?,
+                                       Notes=?
                                  WHERE LogID=?
                                 """,
                                 (
+                                    q_bus_id,
                                     str(q_date),
                                     q_job,
                                     float(q_cost_incl),
