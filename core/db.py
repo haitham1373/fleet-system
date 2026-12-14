@@ -270,11 +270,21 @@ _TABLES: tuple[str, ...] = (
         Cost REAL,
         InvoiceDate TEXT,
         Amount REAL,
+        AmountExclVAT REAL,
+        AmountInclVAT REAL,
+        VATApplied INTEGER DEFAULT 0,
         InvoiceFile TEXT,
         Notes TEXT,
         HotelName TEXT,
         StationName TEXT,
         CreatedAt TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS SmartParkingInvoiceBuses (
+        InvoiceID INTEGER NOT NULL,
+        BusID TEXT NOT NULL,
+        PRIMARY KEY (InvoiceID, BusID)
     )
     """,
     """
@@ -323,6 +333,8 @@ _INDEXES: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_insp_expiry ON InspectionReports(ExpiryDate)",
     "CREATE INDEX IF NOT EXISTS idx_batteries_bus ON Batteries(BusID)",
     "CREATE INDEX IF NOT EXISTS idx_parking_date ON SmartParkingInvoices(ParkingDate)",
+    "CREATE INDEX IF NOT EXISTS idx_parking_invoice_buses_invoice ON SmartParkingInvoiceBuses(InvoiceID)",
+    "CREATE INDEX IF NOT EXISTS idx_parking_invoice_buses_bus ON SmartParkingInvoiceBuses(BusID)",
     "CREATE INDEX IF NOT EXISTS idx_hotel_contracts_end ON HotelContracts(EndDate)",
     "CREATE INDEX IF NOT EXISTS idx_audit_at ON AuditLog(At)",
 )
@@ -416,6 +428,9 @@ _COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
         "Cost": "REAL",
         "InvoiceDate": "TEXT",
         "Amount": "REAL",
+        "AmountExclVAT": "REAL",
+        "AmountInclVAT": "REAL",
+        "VATApplied": "INTEGER DEFAULT 0",
         "InvoiceFile": "TEXT",
         "Notes": "TEXT",
         "CreatedAt": "TEXT",
@@ -537,6 +552,34 @@ def _migrate_data(connection: sqlite3.Connection) -> None:
             "UPDATE SmartParkingInvoices SET Amount=Cost "
             "WHERE Amount IS NULL AND Cost IS NOT NULL"
         )
+    if {"Amount", "AmountExclVAT", "AmountInclVAT", "VATApplied"} <= parking_columns:
+        connection.execute(
+            """
+            UPDATE SmartParkingInvoices
+               SET AmountExclVAT = COALESCE(Amount, Cost, 0),
+                   AmountInclVAT = ROUND(COALESCE(Amount, Cost, 0) * 1.15, 2)
+             WHERE AmountExclVAT IS NULL
+            """
+        )
+
+    # ترحيل مركبات فواتير المواقف الذكية من العمود القديم إلى جدول الربط.
+    tables = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    if {"SmartParkingInvoices", "SmartParkingInvoiceBuses"} <= tables:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO SmartParkingInvoiceBuses (InvoiceID, BusID)
+            SELECT rowid, TRIM(BusID)
+              FROM SmartParkingInvoices
+             WHERE BusID IS NOT NULL
+               AND TRIM(BusID) <> ''
+               AND LOWER(TRIM(BusID)) <> 'none'
+            """
+        )
 
     inspection_columns = _table_columns(connection, "InspectionReports")
     if {"InspectionDate", "TestDate"} <= inspection_columns:
@@ -553,12 +596,6 @@ def _migrate_data(connection: sqlite3.Connection) -> None:
         )
 
     # ترحيل دليل الفنادق والمحطات القديم إلى الجدولين المستخدمين حالياً.
-    tables = {
-        row[0]
-        for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        ).fetchall()
-    }
     if {"HotelsList", "Hotels"} <= tables:
         connection.execute(
             """

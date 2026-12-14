@@ -471,6 +471,14 @@ with st.expander("⚙️ تعديل أو حذف مركبة مسجلة"):
                                     "UPDATE SmartParkingInvoices SET BusID=? WHERE BusID=?",
                                     (new_bus_id, selected_bus_id),
                                 )
+                                connection.execute(
+                                    "UPDATE OR IGNORE SmartParkingInvoiceBuses SET BusID=? WHERE BusID=?",
+                                    (new_bus_id, selected_bus_id),
+                                )
+                                connection.execute(
+                                    "DELETE FROM SmartParkingInvoiceBuses WHERE BusID=?",
+                                    (selected_bus_id,),
+                                )
                         db.log_audit(
                             auth.current_username(),
                             "تعديل",
@@ -565,6 +573,10 @@ with st.expander("⚙️ تعديل أو حذف مركبة مسجلة"):
                             )
                             connection.execute(
                                 "UPDATE SmartParkingInvoices SET BusID=NULL WHERE BusID=?",
+                                (selected_bus_id,),
+                            )
+                            connection.execute(
+                                "DELETE FROM SmartParkingInvoiceBuses WHERE BusID=?",
                                 (selected_bus_id,),
                             )
                             connection.execute(
