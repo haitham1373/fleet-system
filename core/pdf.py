@@ -1568,7 +1568,7 @@ def build_comprehensive_report_pdf(
         approval = Table(
             [
                 [
-                    Paragraph(rtl("اعتماد مدير الأسطول"), styles["signature"]),
+                    Paragraph(rtl("اعتماد مدير الإدارة"), styles["signature"]),
                     Paragraph(rtl("أعدّ التقرير"), styles["signature"]),
                 ],
                 [
