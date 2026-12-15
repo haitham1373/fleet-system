@@ -253,11 +253,6 @@ def build_navigation():
                 title="عقود نقل المصلين",
                 icon=":material/description:",
             ),
-            st.Page(
-                "app_pages/attendance.py",
-                title="كشف الحضور والانصراف",
-                icon=":material/fact_check:",
-            ),
         ],
     }
 
