@@ -44,6 +44,38 @@ with st.expander("🔍 خيارات تصفية التقرير الشامل", exp
         placeholder="كل الأنواع",
     )
 
+    st.markdown("##### تقرير مركبة/مركبات من نوع محدد")
+    report_mode = st.radio(
+        "طريقة التقرير",
+        ["كما هي (كل الأنواع / أنواع متعددة)", "تقرير على نوع محدد"],
+        index=0,
+        key="rep_mode",
+        horizontal=True,
+        help="الخيار الأول يبقي التقرير الشامل كما كان. الخيار الثاني يولد تقريراً لمركبة/مركبات من نوع واحد تختاره.",
+    )
+    selected_vehicle_type = ""
+    selected_bus_id = ""
+    if report_mode == "تقرير على نوع محدد":
+        selected_vehicle_type = st.selectbox(
+            "نوع المركبة",
+            vehicle_types or ["— لا توجد أنواع مسجلة —"],
+            key="rep_vehicle_type",
+        )
+        type_buses = [
+            str(value)
+            for value in db.fetch_column(
+                "SELECT BusID FROM Buses WHERE VehicleType=? ORDER BY BusID",
+                (selected_vehicle_type,),
+            )
+            if value
+        ]
+        selected_bus_id = st.selectbox(
+            "المركبة (اختياري)",
+            ["كل مركبات هذا النوع", *type_buses],
+            key="rep_bus_by_type",
+            help="اختر مركبة بعينها لتقرير مركبة واحدة، أو اترك كل مركبات هذا النوع.",
+        )
+
     company_keys = list(pdf.COMPANY_PROFILES)
     company_labels = [
         pdf.COMPANY_PROFILES[key].label for key in company_keys
@@ -98,8 +130,22 @@ if generate_btn:
     filtered_df = logs_df.copy() if not logs_df.empty else logs_df
     selected_types = [str(value) for value in type_filter if str(value).strip()]
 
-    # تطبيق فلتر النوع والتاريخ (أكثر من نوع في نفس التقرير)
-    if not filtered_df.empty and selected_types:
+    # التقرير على نوع محدد/مركبة بعينها دون تغيير سلوك التقرير الشامل.
+    if report_mode == "تقرير على نوع محدد":
+        selected_types = [selected_vehicle_type] if selected_vehicle_type else []
+        if not filtered_df.empty and selected_types:
+            filtered_df = filtered_df[
+                filtered_df["VehicleType"].astype(str).isin(selected_types)
+            ]
+        if (
+            not filtered_df.empty
+            and selected_bus_id
+            and selected_bus_id != "كل مركبات هذا النوع"
+        ):
+            filtered_df = filtered_df[
+                filtered_df["BusID"].astype(str) == selected_bus_id
+            ]
+    elif not filtered_df.empty and selected_types:
         type_mask = filtered_df["VehicleType"].astype(str).isin(selected_types)
         if "مصروفات عامة" in selected_types:
             type_mask |= filtered_df["BusID"].astype(str) == "مصروفات عامة"
@@ -156,18 +202,32 @@ if generate_btn:
                 }
             )
 
+    filter_label = list(selected_types)
+    if (
+        report_mode == "تقرير على نوع محدد"
+        and selected_bus_id
+        and selected_bus_id != "كل مركبات هذا النوع"
+    ):
+        filter_label = [f"{selected_vehicle_type} — المركبة: {selected_bus_id}"]
+
     report_bytes = pdf.build_comprehensive_report_pdf(
         start_date=start_date,
         end_date=end_date,
-        type_filter=selected_types,
+        type_filter=filter_label,
         groups=groups,
         total_cost=total_fleet_cost,
         total_cost_excl=total_fleet_cost_excl,
         company=selected_company,
     )
 
+    if report_mode == "تقرير على نوع محدد":
+        suffix = "bus_report" if (
+            selected_bus_id and selected_bus_id != "كل مركبات هذا النوع"
+        ) else "type_report"
+    else:
+        suffix = "comprehensive"
     st.session_state["comprehensive_report_name"] = (
-        f"fleet_comprehensive_report_{selected_company}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+        f"fleet_{suffix}_{selected_company}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
     )
     st.session_state["comprehensive_report_bytes"] = report_bytes
     st.session_state["comprehensive_report_ready"] = True
