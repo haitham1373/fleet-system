@@ -635,7 +635,7 @@ else:
         )
     with filter_third:
         search_term = st.text_input(
-            "بحث برقم المركبة أو المستخدم أو الموديل أو رقم التشغيل",
+            "بحث برقم اللوحة أو جهة الاستخدام",
             placeholder="اكتب للبحث...",
         )
 
@@ -649,22 +649,15 @@ else:
         filtered = filtered[
             filtered["BusID"].astype(str).str.lower().str.contains(term, na=False)
             | filtered["VehicleUser"].astype(str).str.lower().str.contains(term, na=False)
-            | filtered["Model"].astype(str).str.lower().str.contains(term, na=False)
-            | filtered["OperationNumber"]
-            .astype(str)
-            .str.lower()
-            .str.contains(term, na=False)
         ]
 
     display = filtered.rename(
         columns={
             "BusID": "رقم المركبة",
             "VehicleType": "نوع المركبة",
-            "VehicleUser": "اسم مستخدم المركبة",
-            "Model": "الموديل",
-            "OperationNumber": "رقم التشغيل",
-            "OdoCurrent": "العداد الحالي",
-            "OdoLast": "العداد السابق",
+            "VehicleUser": "جهة استخدام المركبة",
+            "OdoCurrent": "القراءة الحالية",
+            "OdoLast": "القراءة السابقة",
             "OilValidity": "صلاحية الزيت (كم)",
             "KmRemaining": "المتبقي (كم)",
             "LastDate": "تاريخ آخر صيانة",
@@ -674,16 +667,14 @@ else:
     display_columns = [
         "رقم المركبة",
         "نوع المركبة",
-        "اسم مستخدم المركبة",
-        "الموديل",
-        "رقم التشغيل",
-        "العداد الحالي",
-        "العداد السابق",
+        "جهة استخدام المركبة",
+        "القراءة الحالية",
+        "القراءة السابقة",
         "صلاحية الزيت (كم)",
         "المتبقي (كم)",
         "تاريخ آخر صيانة",
-        "أيام الصيانة المتبقية",
-        "حالة الصيانة",
+        "حالة الزيت والكيلومترات",
+        "حالة الالتزام",
     ]
 
     def fleet_row_class(row: pd.Series) -> str:
