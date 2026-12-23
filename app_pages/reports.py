@@ -54,7 +54,7 @@ with st.expander("🔍 خيارات تصفية التقرير الشامل", exp
         help="الخيار الأول يبقي التقرير الشامل كما كان. الخيار الثاني يولد تقريراً لمركبة/مركبات من نوع واحد تختاره.",
     )
     selected_vehicle_type = ""
-    selected_bus_id = ""
+    selected_bus_ids: list[str] = []
     if report_mode == "تقرير على نوع محدد":
         selected_vehicle_type = st.selectbox(
             "نوع المركبة",
@@ -69,11 +69,12 @@ with st.expander("🔍 خيارات تصفية التقرير الشامل", exp
             )
             if value
         ]
-        selected_bus_id = st.selectbox(
-            "المركبة (اختياري)",
-            ["كل مركبات هذا النوع", *type_buses],
-            key="rep_bus_by_type",
-            help="اختر مركبة بعينها لتقرير مركبة واحدة، أو اترك كل مركبات هذا النوع.",
+        selected_bus_ids = st.multiselect(
+            "المركبات (اختياري)",
+            type_buses,
+            key="rep_buses_by_type",
+            help="اختر مركبة واحدة أو أكثر. اتركها فارغة لتقرير كل مركبات هذا النوع.",
+            placeholder="كل مركبات هذا النوع",
         )
 
     company_keys = list(pdf.COMPANY_PROFILES)
@@ -130,20 +131,16 @@ if generate_btn:
     filtered_df = logs_df.copy() if not logs_df.empty else logs_df
     selected_types = [str(value) for value in type_filter if str(value).strip()]
 
-    # التقرير على نوع محدد/مركبة بعينها دون تغيير سلوك التقرير الشامل.
+    # التقرير على نوع محدد/مركبة أو أكثر من نفس النوع دون تغيير سلوك التقرير الشامل.
     if report_mode == "تقرير على نوع محدد":
         selected_types = [selected_vehicle_type] if selected_vehicle_type else []
         if not filtered_df.empty and selected_types:
             filtered_df = filtered_df[
                 filtered_df["VehicleType"].astype(str).isin(selected_types)
             ]
-        if (
-            not filtered_df.empty
-            and selected_bus_id
-            and selected_bus_id != "كل مركبات هذا النوع"
-        ):
+        if not filtered_df.empty and selected_bus_ids:
             filtered_df = filtered_df[
-                filtered_df["BusID"].astype(str) == selected_bus_id
+                filtered_df["BusID"].astype(str).isin([str(b) for b in selected_bus_ids])
             ]
     elif not filtered_df.empty and selected_types:
         type_mask = filtered_df["VehicleType"].astype(str).isin(selected_types)
@@ -203,12 +200,9 @@ if generate_btn:
             )
 
     filter_label = list(selected_types)
-    if (
-        report_mode == "تقرير على نوع محدد"
-        and selected_bus_id
-        and selected_bus_id != "كل مركبات هذا النوع"
-    ):
-        filter_label = [f"{selected_vehicle_type} — المركبة: {selected_bus_id}"]
+    if report_mode == "تقرير على نوع محدد" and selected_bus_ids:
+        bus_label = "، ".join(str(b) for b in selected_bus_ids)
+        filter_label = [f"{selected_vehicle_type} — المركبات: {bus_label}"]
 
     report_bytes = pdf.build_comprehensive_report_pdf(
         start_date=start_date,
@@ -221,9 +215,7 @@ if generate_btn:
     )
 
     if report_mode == "تقرير على نوع محدد":
-        suffix = "bus_report" if (
-            selected_bus_id and selected_bus_id != "كل مركبات هذا النوع"
-        ) else "type_report"
+        suffix = "bus_report" if selected_bus_ids else "type_report"
     else:
         suffix = "comprehensive"
     st.session_state["comprehensive_report_name"] = (
